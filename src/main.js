@@ -1,5 +1,3 @@
-
-'use strict';
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -386,6 +384,228 @@ function timeAgo(ts) { const d = Date.now() - ts, m = Math.floor(d / 60000), h =
 (function () { const old = localStorage.getItem('devcore-notes'); if (old && old.trim() && !notes.length) { notes.push({ id: Date.now(), title: 'Imported Note', body: old, tag: '', pinned: false, createdAt: Date.now(), updatedAt: Date.now() }); saveNotesSt(); } })();
 
 /* ═══════════════════════════════════════════════════════
+   MUSIC PLAYER
+  - Supports local file selection via input[type=file]
+  - Uses Object URLs for playback (not persisted across reloads)
+═══════════════════════════════════════════════════════ */
+let musicList = [];
+let currentTrack = -1;
+let audioEl = null;
+let progressEl = null, playBtn = null, volumeEl = null, playlistEl = null, timeEl = null;
+
+function initPlayer() {
+  audioEl = document.getElementById('audio');
+  progressEl = document.getElementById('m-progress');
+  playBtn = document.getElementById('m-play');
+  volumeEl = document.getElementById('m-volume');
+  playlistEl = document.getElementById('m-playlist');
+  timeEl = document.getElementById('m-time');
+  const filesInp = document.getElementById('music-files');
+  if (filesInp) filesInp.addEventListener('change', e => handleFiles(e.target.files));
+  if (progressEl) progressEl.addEventListener('input', seek);
+  if (volumeEl) {
+    volumeEl.addEventListener('input', e => {
+      if (audioEl) audioEl.volume = parseFloat(e.target.value);
+      const fillEl = document.getElementById('mp-vol-fill');
+      if (fillEl) fillEl.style.width = (parseFloat(e.target.value) * 100) + '%';
+    });
+    // set initial vol fill
+    const fillEl = document.getElementById('mp-vol-fill');
+    if (fillEl) fillEl.style.width = (parseFloat(volumeEl.value) * 100) + '%';
+  }
+  if (audioEl) {
+    audioEl.addEventListener('timeupdate', updateProgress);
+    audioEl.addEventListener('ended', () => { nextTrack(); });
+    audioEl.volume = volumeEl ? parseFloat(volumeEl.value) : 0.8;
+  }
+  // load persisted playlist (metadata only)
+  loadPlaylistFromStorage();
+  // hook up playlist import input
+  const plInp = document.getElementById('playlist-import');
+  if (plInp) plInp.addEventListener('change', e => handlePlaylistFile(e.target.files));
+}
+
+function handleFiles(files) { if (!files || !files.length) return; addFiles(Array.from(files)); }
+
+function addFiles(files) {
+  files.forEach(f => {
+    const url = URL.createObjectURL(f);
+    musicList.push({ name: f.name, url, file: f });
+  });
+  if (currentTrack === -1 && musicList.length) selectTrack(0);
+  renderPlaylist();
+  savePlaylistToStorage();
+  showToast(`✓ ${files.length} file(s) added`);
+}
+
+function renderPlaylist() {
+  if (!playlistEl) return;
+  playlistEl.innerHTML = '';
+  musicList.forEach((t, i) => {
+    const li = document.createElement('li');
+    li.className = 'mp-pl-item' + (i === currentTrack ? ' active' : '');
+    const cleanName = t.name.replace(/\.[^.]+$/, ''); // strip extension
+    li.innerHTML = `
+      <span class="mp-pl-idx">${String(i + 1).padStart(2, '0')}</span>
+      <span class="mp-pl-name">${esc(cleanName)}</span>
+      <span class="mp-pl-play-icon">${i === currentTrack ? '▶' : ''}</span>
+    `;
+    li.onclick = () => selectTrack(i);
+    playlistEl.appendChild(li);
+  });
+  // update count
+  const countEl = document.getElementById('mp-pl-count');
+  if (countEl) countEl.textContent = `${musicList.length} track${musicList.length !== 1 ? 's' : ''}`;
+  // update track info display
+  updateTrackInfo();
+}
+
+function updateTrackInfo() {
+  const nameEl = document.getElementById('mp-track-name');
+  const subEl = document.getElementById('mp-track-sub');
+  if (!nameEl || !subEl) return;
+  if (currentTrack >= 0 && musicList[currentTrack]) {
+    const t = musicList[currentTrack];
+    nameEl.textContent = t.name.replace(/\.[^.]+$/, '');
+    subEl.textContent = `track ${currentTrack + 1} of ${musicList.length}`;
+  } else {
+    nameEl.textContent = '— NO TRACK LOADED —';
+    subEl.textContent = 'add files to begin';
+  }
+}
+
+function selectTrack(i) {
+  if (i < 0 || i >= musicList.length) return;
+  currentTrack = i;
+  if (!audioEl) audioEl = document.getElementById('audio');
+  audioEl.src = musicList[i].url;
+  audioEl.play().then(() => { updatePlayBtn(true); }).catch(() => { updatePlayBtn(false); });
+  renderPlaylist();
+  updateTrackInfo();
+}
+
+function togglePlay() {
+  if (!audioEl) audioEl = document.getElementById('audio');
+  if (!audioEl.src) { if (musicList.length) selectTrack(0); return; }
+  if (audioEl.paused) { audioEl.play().then(()=> updatePlayBtn(true)).catch(()=> updatePlayBtn(false)); } else { audioEl.pause(); updatePlayBtn(false); }
+}
+
+function updatePlayBtn(playing) {
+  if (!playBtn) playBtn = document.getElementById('m-play');
+  if (!playBtn) return;
+  playBtn.textContent = playing ? '⏸' : '▶';
+  const viz = document.getElementById('mp-viz-bars');
+  if (viz) viz.classList.toggle('playing', playing);
+}
+
+function nextTrack() { if (!musicList.length) return; const next = (currentTrack + 1) % musicList.length; selectTrack(next); }
+function prevTrack() { if (!musicList.length) return; const prev = (currentTrack - 1 + musicList.length) % musicList.length; selectTrack(prev); }
+
+function updateProgress() {
+  if (!audioEl) return;
+  const pct = audioEl.duration ? (audioEl.currentTime / audioEl.duration) * 100 : 0;
+  if (progressEl) progressEl.value = pct;
+  const fillEl = document.getElementById('mp-progress-fill');
+  if (fillEl) fillEl.style.width = pct + '%';
+  if (timeEl) timeEl.textContent = `${Math.floor(audioEl.currentTime/60)}:${pad(Math.floor(audioEl.currentTime%60))}`;
+  const totEl = document.getElementById('mp-time-tot');
+  if (totEl && audioEl.duration) totEl.textContent = `${Math.floor(audioEl.duration/60)}:${pad(Math.floor(audioEl.duration%60))}`;
+}
+
+function syncVizState() {
+  const viz = document.getElementById('mp-viz-bars');
+  if (!viz) return;
+  const playing = audioEl && !audioEl.paused;
+  viz.classList.toggle('playing', playing);
+}
+
+function seek(e) {
+  if (!audioEl || !audioEl.duration) return;
+  const pct = parseFloat(e.target.value);
+  audioEl.currentTime = (pct / 100) * audioEl.duration;
+  const fillEl = document.getElementById('mp-progress-fill');
+  if (fillEl) fillEl.style.width = pct + '%';
+}
+
+function clearPlaylist() { musicList.forEach(t => { try { URL.revokeObjectURL(t.url); } catch(e){} }); musicList = []; currentTrack = -1; if (audioEl) { audioEl.pause(); audioEl.src = ''; } renderPlaylist(); updatePlayBtn(false); savePlaylistToStorage(); showToast('Playlist cleared'); }
+
+/* Persistence: localStorage (metadata only) */
+function savePlaylistToStorage() {
+  try {
+    const lighter = musicList.map(t => ({ name: t.name }));
+    localStorage.setItem('dc-playlist', JSON.stringify(lighter));
+  } catch (e) { console.warn('savePlaylistToStorage failed', e); }
+}
+
+function loadPlaylistFromStorage() {
+  try {
+    const raw = localStorage.getItem('dc-playlist');
+    if (!raw) return;
+    const arr = JSON.parse(raw);
+    // entries without file data cannot be auto-played; just populate names
+    arr.forEach(a => { musicList.push({ name: a.name, url: '', file: null }); });
+    if (musicList.length) renderPlaylist();
+  } catch (e) { console.warn('loadPlaylistFromStorage failed', e); }
+}
+
+/* Export/Import playlist as JSON. Export can embed file data (dataURL) but may be large. */
+async function exportPlaylist() {
+  if (!musicList.length) { showToast('No tracks to export'); return; }
+  const includeData = confirm('Embed audio data into exported file? This may create a very large file.');
+  const out = [];
+  for (const t of musicList) {
+    const item = { name: t.name };
+    if (includeData && t.file) {
+      try {
+        item.data = await readFileAsDataURL(t.file);
+      } catch (e) { console.warn('read file failed', e); }
+    }
+    out.push(item);
+  }
+  const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'playlist.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+  showToast('Export started');
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file);
+  });
+}
+
+function importPlaylistFromPicker() {
+  const inp = document.getElementById('playlist-import'); if (!inp) return; inp.value = ''; inp.click();
+}
+
+function handlePlaylistFile(files) {
+  if (!files || !files.length) return; const f = files[0]; const r = new FileReader(); r.onload = () => {
+    try { const arr = JSON.parse(r.result);
+      const added = [];
+      arr.forEach(it => {
+        if (it.data && it.data.startsWith('data:')) {
+          // convert dataURL to blob
+          const blob = dataURLToBlob(it.data);
+          const url = URL.createObjectURL(blob);
+          musicList.push({ name: it.name || 'unknown', url, file: null });
+          added.push(it.name || 'unknown');
+        } else {
+          // only metadata
+          musicList.push({ name: it.name || 'unknown', url: '', file: null });
+          added.push(it.name || 'unknown');
+        }
+      });
+      renderPlaylist(); savePlaylistToStorage(); showToast(`Imported ${added.length} items`);
+    } catch (e) { showToast('Import failed'); }
+  }; r.onerror = () => showToast('Import failed'); r.readAsText(f);
+}
+
+function dataURLToBlob(dataurl) {
+  const parts = dataurl.split(','); const m = parts[0].match(/:(.*?);/); const mime = m ? m[1] : ''; const bstr = atob(parts[1]); let n = bstr.length; const u8 = new Uint8Array(n); while (n--) u8[n] = bstr.charCodeAt(n); return new Blob([u8], { type: mime });
+}
+
+
+/* ═══════════════════════════════════════════════════════
    TOAST
 ═══════════════════════════════════════════════════════ */
 function showToast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3000); }
@@ -426,20 +646,52 @@ function showToast(msg) { const t = document.getElementById('toast'); t.textCont
   document.addEventListener('mouseup', () => { drag = false; document.body.style.cursor = ''; });
 })();
 
+function exposeGlobals() {
+  if (typeof window === 'undefined') return;
+  Object.assign(window, {
+    dismissAlarm,
+    toggleThemePicker,
+    applySize,
+    switchTab,
+    setMode,
+    applyCustom,
+    resetPomo,
+    togglePomo,
+    addAlarm,
+    toggleAl,
+    delAl,
+    addTask,
+    toggleTask,
+    delTask,
+    changeMonth,
+    addCalEvent,
+    delCalEvent,
+    openEditor,
+    closeEditor,
+    saveNote,
+    renderNotes,
+    togglePin,
+    delNote,
+    clearPlaylist,
+    importPlaylistFromPicker,
+    exportPlaylist,
+    prevTrack,
+    togglePlay,
+    nextTrack,
+  });
+}
+
 /* ═══════════════════════════════════════════════════════
    INIT
 ═══════════════════════════════════════════════════════ */
 (function init() {
-  // Apply saved theme
   if (currentTheme && currentTheme !== 'default')
     document.documentElement.setAttribute('data-theme', currentTheme);
   buildThemePicker();
-
-  // Sync AOT button state
-  syncAOTBtn && syncAOTBtn();
-  setAlwaysOnTop && setAlwaysOnTop(typeof aotEnabled !== 'undefined' ? aotEnabled : false);
-
-  // Restore size — ini juga akan enforce lebar 376px lewat applySize
+  try { if (typeof syncAOTBtn === 'function') syncAOTBtn(); } catch(e) {}
+  try { if (typeof setAlwaysOnTop === 'function') setAlwaysOnTop(typeof aotEnabled !== 'undefined' ? aotEnabled : false); } catch(e) {}
   syncSizeBtns();
   applySize(currentSize);
+  initPlayer();
+  exposeGlobals();
 })();

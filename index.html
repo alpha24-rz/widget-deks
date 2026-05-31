@@ -72,6 +72,7 @@
         <button class="tab" onclick="switchTab('todo',this)">✓ TASKS</button>
         <button class="tab" onclick="switchTab('calendar',this)">◫ CAL</button>
         <button class="tab" onclick="switchTab('notes',this)">⌘ NOTES</button>
+          <button class="tab" onclick="switchTab('music',this)">♫ MUSIC</button>
       </div>
 
       <!-- Focus -->
@@ -194,6 +195,63 @@
         </div>
       </div>
 
+      <!-- Music -->
+      <div class="panel" id="panel-music">
+        <div class="mp-wrap">
+          <div class="mp-visualizer">
+            <div class="mp-viz-glow"></div>
+            <div class="mp-viz-bars">
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+          <div class="mp-info">
+            <div class="mp-track-name" id="mp-track-name">No track loaded</div>
+            <div class="mp-track-sub" id="mp-track-sub">Choose MP3 files from your laptop to start listening</div>
+          </div>
+          <div class="mp-actions">
+            <label class="mp-action-btn" for="music-files">
+              <span>OPEN</span>
+            </label>
+            <button class="mp-action-btn" type="button" onclick="clearPlaylist()">CLEAR</button>
+            <button class="mp-action-btn" type="button" onclick="importPlaylistFromPicker()">IMPORT</button>
+            <button class="mp-action-btn mp-action-danger" type="button" onclick="exportPlaylist()">EXPORT</button>
+          </div>
+          <input type="file" id="music-files" accept="audio/*" multiple hidden>
+          <div class="mp-progress-wrap">
+            <span class="mp-time-cur" id="m-time">0:00</span>
+            <div class="mp-progress-track">
+              <div class="mp-progress-fill" id="mp-progress-fill"></div>
+              <input class="mp-slider" id="m-progress" type="range" min="0" max="100" value="0">
+            </div>
+            <span class="mp-time-tot" id="mp-time-tot">0:00</span>
+          </div>
+          <div class="mp-controls">
+            <button class="mp-btn mp-btn-sm" type="button" onclick="prevTrack()">⏮</button>
+            <button class="mp-btn mp-btn-play" type="button" id="m-play" onclick="togglePlay()">▶</button>
+            <button class="mp-btn mp-btn-sm" type="button" onclick="nextTrack()">⏭</button>
+          </div>
+          <div class="mp-volume-row">
+            <span class="mp-vol-icon">🔊</span>
+            <div class="mp-vol-track">
+              <div class="mp-vol-fill" id="mp-vol-fill"></div>
+              <input class="mp-slider mp-vol-slider" id="m-volume" type="range" min="0" max="1" step="0.01" value="0.8">
+            </div>
+          </div>
+          <div class="mp-playlist-wrap">
+            <div class="mp-playlist-hdr">
+              <span class="mp-pl-title">PLAYLIST</span>
+              <span class="mp-pl-count" id="m-pl-count">0 tracks</span>
+            </div>
+            <ul class="mp-playlist" id="m-playlist"></ul>
+          </div>
+          <audio id="audio"></audio>
+          <input type="file" id="playlist-import" accept="application/json" hidden>
+        </div>
+      </div>
+
     </div><!-- /widget-body -->
 
     <div class="statusbar" id="statusbar">
@@ -213,9 +271,8 @@
       <path d="M14 2L2 14M14 8L8 14M14 14H14" stroke-width="1.5" stroke-linecap="round" />
     </svg>
   </div>
-  <script src="/src/main.js"></script>
-
-
+  
+  <script type="module" src="/src/main.js"></script>
 </body>
 
 </html>
